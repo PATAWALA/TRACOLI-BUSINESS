@@ -29,6 +29,11 @@ import { FaWhatsapp } from "react-icons/fa";
 import { supabase } from "@/lib/supabase/client";
 import { CONTACT } from "@/data/config/contact";
 import { waLink } from "@/data/shared/helpers";
+import {
+  cancelWhatsAppTab,
+  openWhatsAppTab,
+  sendToWhatsApp,
+} from "@/lib/whatsapp-redirect";
 
 interface FilePreview {
   file: File;
@@ -59,6 +64,7 @@ export default function DemandePage() {
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<{
     hasPaid: boolean;
+    waUrl: string;
   } | null>(null);
   const [error, setError] = useState("");
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
@@ -120,6 +126,9 @@ export default function DemandePage() {
     setError("");
     setLoading(true);
 
+    // Onglet WhatsApp ouvert dans le geste du clic ; redirigé une fois la demande enregistrée.
+    const waTab = openWhatsAppTab();
+
     const imageUrls: string[] = [];
 
     for (const fp of files) {
@@ -153,32 +162,59 @@ export default function DemandePage() {
       }
     }
 
-    const res = await fetch("/api/leads", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: form.name,
-        whatsapp: form.whatsapp,
-        email: form.email || undefined,
-        productName: form.productName || undefined,
-        productUrl: form.productUrl || undefined,
-        destinationCity: form.destinationCity || undefined,
-        message: form.message || undefined,
-        imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
-        paymentProofUrl,
-        source: "site",
-      }),
-    });
-
-    const data = await res.json();
+    let res: Response;
+    let data: { error?: string; code?: string };
+    try {
+      res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.name,
+          whatsapp: form.whatsapp,
+          email: form.email || undefined,
+          productName: form.productName || undefined,
+          productUrl: form.productUrl || undefined,
+          destinationCity: form.destinationCity || undefined,
+          message: form.message || undefined,
+          imageUrls: imageUrls.length > 0 ? imageUrls : undefined,
+          paymentProofUrl,
+          source: "site",
+        }),
+      });
+      data = await res.json();
+    } catch {
+      cancelWhatsAppTab(waTab);
+      setError("Une erreur est survenue. Vérifiez votre connexion et réessayez.");
+      setLoading(false);
+      return;
+    }
 
     if (!res.ok) {
+      cancelWhatsAppTab(waTab);
       setError(data.error ?? "Une erreur est survenue.");
       setLoading(false);
       return;
     }
 
-    setResult({ hasPaid: !!paymentProofUrl });
+    // Demande enregistrée → envoi immédiat sur WhatsApp.
+    const waUrl = waLink(
+      `Bonjour ${CONTACT.manager},\n\n` +
+        `NOUVELLE DEMANDE — ${CONTACT.brand}\n` +
+        (data.code ? `Réf. : ${data.code}\n` : "") +
+        `\n` +
+        `Nom : ${form.name}\n` +
+        `WhatsApp : ${form.whatsapp}\n` +
+        (form.email ? `Email : ${form.email}\n` : "") +
+        (form.productName ? `Produit : ${form.productName}\n` : "") +
+        (form.productUrl ? `Lien produit : ${form.productUrl}\n` : "") +
+        (form.destinationCity ? `Destination : ${form.destinationCity}\n` : "") +
+        (form.message ? `Message : ${form.message}\n` : "") +
+        (paymentProofUrl ? `Preuve de paiement : ${paymentProofUrl}\n` : "") +
+        (imageUrls.length ? `Images :\n${imageUrls.join("\n")}\n` : ""),
+    );
+    sendToWhatsApp(waTab, waUrl);
+
+    setResult({ hasPaid: !!paymentProofUrl, waUrl });
     setLoading(false);
   }
 
@@ -281,15 +317,13 @@ export default function DemandePage() {
 
           <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <a
-              href={waLink(
-                `Bonjour, je viens de soumettre un projet d'import. Je souhaite avoir plus d'informations.`,
-              )}
+              href={result.waUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center gap-2 rounded-2xl bg-emerald-600 px-6 py-3.5 text-base font-bold text-white transition-all hover:bg-emerald-700"
             >
               <FaWhatsapp className="size-5" />
-              Contacter sur WhatsApp
+              Renvoyer sur WhatsApp
             </a>
             <Link
               href="/"

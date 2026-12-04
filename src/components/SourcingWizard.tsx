@@ -23,6 +23,11 @@ import { supabase } from "@/lib/supabase/client";
 import { FLAT_DESTINATIONS } from "@/data/logistics/destinations";
 import { CONTACT } from "@/data/config/contact";
 import { waLink } from "@/data/shared/helpers";
+import {
+  cancelWhatsAppTab,
+  openWhatsAppTab,
+  sendToWhatsApp,
+} from "@/lib/whatsapp-redirect";
 
 type Step = 1 | 2;
 
@@ -96,6 +101,8 @@ export default function SourcingWizard() {
   const submit = async () => {
     setSubmitting(true);
     setError("");
+    // Onglet WhatsApp ouvert dans le geste du clic ; redirigé une fois la demande enregistrée.
+    const waTab = openWhatsAppTab();
     try {
       const imageUrls: string[] = [];
       if (imageFile) {
@@ -128,7 +135,9 @@ export default function SourcingWizard() {
       if (!res.ok) throw new Error(data.error ?? "Erreur d'enregistrement.");
       setCode(data.code ?? "");
       setDone(true);
+      sendToWhatsApp(waTab, waLink(summary(data.code ?? "")));
     } catch (e) {
+      cancelWhatsAppTab(waTab);
       setError(e instanceof Error ? e.message : "Erreur d'enregistrement. Réessayez.");
     } finally {
       setSubmitting(false);
@@ -150,11 +159,11 @@ export default function SourcingWizard() {
     setError("");
   };
 
-  const summary = () => {
+  const summary = (ref: string = code) => {
     return (
       `Bonjour ${CONTACT.manager},\n\n` +
       `DEMANDE DE SOURCING — ${CONTACT.brand}\n` +
-      (code ? `Réf. : ${code}\n` : "") +
+      (ref ? `Réf. : ${ref}\n` : "") +
       `\n` +
       (prefilledProduct ? `Produit : ${prefilledProduct}\n` : "") +
       `Produit (URL) : ${productUrl || "-"}\n` +
@@ -184,7 +193,7 @@ export default function SourcingWizard() {
               rel="noopener noreferrer"
               className="inline-flex min-h-[52px] items-center justify-center rounded-xl bg-tracoli-500 px-6 py-3.5 text-sm font-bold text-white shadow-[var(--shadow-red)] hover:bg-tracoli-600"
             >
-              Envoyer sur WhatsApp
+              Renvoyer sur WhatsApp
             </a>
             <button
               onClick={reset}

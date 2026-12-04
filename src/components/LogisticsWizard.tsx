@@ -15,6 +15,11 @@ import { FLAT_DESTINATIONS } from "@/data/logistics/destinations";
 import { FREIGHT_RATES } from "@/data/logistics/rates";
 import { CONTACT } from "@/data/config/contact";
 import { waLink } from "@/data/shared/helpers";
+import {
+  cancelWhatsAppTab,
+  openWhatsAppTab,
+  sendToWhatsApp,
+} from "@/lib/whatsapp-redirect";
 import type { ShippingMode } from "@/data/shared/types";
 
 type Step = 1 | 2 | 3;
@@ -42,6 +47,10 @@ export default function LogisticsWizard() {
   const [quantity, setQuantity] = useState("50");
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [name, setName] = useState("");
+  const [whatsapp, setWhatsapp] = useState("");
+  const [error, setError] = useState("");
+  const [code, setCode] = useState("");
 
   const rate = FREIGHT_RATES[mode];
   const destination =
@@ -57,17 +66,50 @@ export default function LogisticsWizard() {
   const next = () => setStep((s) => Math.min(3, s + 1) as Step);
   const back = () => setStep((s) => Math.max(1, s - 1) as Step);
 
+  /** Enregistre la demande (+ alerte admin) AVANT d'envoyer le récapitulatif sur WhatsApp. */
   const submit = async () => {
+    if (!name.trim() || !whatsapp.trim()) {
+      setError("Indiquez votre nom et votre numéro WhatsApp.");
+      return;
+    }
     setSubmitting(true);
-    await new Promise((r) => setTimeout(r, 900));
-    setSubmitting(false);
-    setDone(true);
+    setError("");
+    const waTab = openWhatsAppTab();
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          whatsapp,
+          type: "fret",
+          source: "fret",
+          productName: `Fret ${rate.label} — ${qty} ${rate.unit}`,
+          destinationCity: destination.city,
+          destinationCountry: destination.country,
+          message: summary(""),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Erreur d'enregistrement.");
+      setCode(data.code ?? "");
+      setDone(true);
+      sendToWhatsApp(waTab, waLink(summary(data.code ?? "")));
+    } catch (e) {
+      cancelWhatsAppTab(waTab);
+      setError(e instanceof Error ? e.message : "Erreur d'enregistrement. Réessayez.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const summary = () => {
+  const summary = (ref: string = code) => {
     return (
       `Bonjour ${CONTACT.manager},\n\n` +
-      `DEMANDE DE FRET — ${CONTACT.brand}\n\n` +
+      `DEMANDE DE FRET — ${CONTACT.brand}\n` +
+      (ref ? `Réf. : ${ref}\n` : "") +
+      `\nNom : ${name}\nWhatsApp : ${whatsapp}\n` +
+      `\n` +
       `Mode : ${rate.label}\n` +
       `Dédouanement : ${customsManagedByTracoli ? "Géré par TRACOLI" : "Géré par le client"}\n` +
       `Départ : ${departure}\n` +
@@ -86,8 +128,11 @@ export default function LogisticsWizard() {
             <Check className="size-8 text-emerald-600" strokeWidth={3} />
           </span>
           <h3 className="mt-6 text-2xl font-extrabold tracking-tight text-ink-900">
-            Estimation disponible
+            Demande enregistrée
           </h3>
+          {code && (
+            <p className="mt-2 font-mono text-sm font-bold text-ink-900">{code}</p>
+          )}
           <div className="mx-auto mt-6 max-w-sm rounded-2xl border border-ink-200 bg-white p-6">
             <p className="text-xs font-bold tracking-wide text-ink-500 uppercase">
               Estimation de fret
@@ -107,7 +152,7 @@ export default function LogisticsWizard() {
               rel="noopener noreferrer"
               className="inline-flex min-h-[52px] items-center justify-center rounded-xl bg-tracoli-500 px-6 py-3.5 text-sm font-bold text-white shadow-[var(--shadow-red)] hover:bg-tracoli-600"
             >
-              Valider sur WhatsApp
+              Renvoyer sur WhatsApp
             </a>
             <button
               onClick={() => {
@@ -367,6 +412,41 @@ export default function LogisticsWizard() {
                     </div>
                   </div>
 
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-2 block text-xs font-bold tracking-wide text-ink-500 uppercase">
+                        Votre nom
+                      </label>
+                      <input
+                        type="text"
+                        autoComplete="name"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-2 block text-xs font-bold tracking-wide text-ink-500 uppercase">
+                        Numéro WhatsApp
+                      </label>
+                      <input
+                        type="tel"
+                        autoComplete="tel"
+                        inputMode="tel"
+                        placeholder="+257 …"
+                        value={whatsapp}
+                        onChange={(e) => setWhatsapp(e.target.value)}
+                        className={inputCls}
+                      />
+                    </div>
+                  </div>
+
+                  {error && (
+                    <p role="alert" className="text-sm font-semibold text-tracoli-600">
+                      {error}
+                    </p>
+                  )}
+
                   {qty >= rate.minQty && (
                     <div className="rounded-2xl border border-tracoli-200 bg-tracoli-50 p-5 anim-in">
                       <p className="text-xs font-bold tracking-wide text-tracoli-600 uppercase">
@@ -418,11 +498,11 @@ export default function LogisticsWizard() {
               {submitting ? (
                 <>
                   <Loader2 className="size-3.5 animate-spin" />
-                  Calcul...
+                  Envoi...
                 </>
               ) : (
                 <>
-                  Obtenir mon tarif de fret
+                  Envoyer ma demande de fret
                   <ArrowRight className="size-3.5" />
                 </>
               )}
