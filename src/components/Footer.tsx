@@ -16,7 +16,7 @@ const FOOTER = {
   tagline: "Trade Connectors Logistics International",
   zonesTitle: "Zones desservies",
   legal: "Tous droits réservés.",
-  credit: "Développé par Abdoulaye Patawala — Architecte Web",
+  creditPrefix: "Réalisé par",
 } as const;
 
 const SLUG_MAP: Record<string, string> = {
@@ -190,7 +190,16 @@ export default function Footer() {
             </Link>
           </p>
           <p className="text-sm text-ink-700">
-            {FOOTER.credit}
+            {FOOTER.creditPrefix}{" "}
+            <a
+              href="https://www.patawala.com/"
+              target="_blank"
+              rel="noopener"
+              className="font-semibold text-tracoli-600 underline decoration-tracoli-600/40 underline-offset-4 transition-colors hover:text-tracoli-500 hover:decoration-tracoli-500"
+            >
+              Abdoulaye Patawala
+            </a>{" "}
+            — Architecte Web
           </p>
         </div>
       </div>
